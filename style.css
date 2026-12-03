@@ -874,3 +874,11 @@ html.wmd-marche-compact .wmd-icone { width: 18px; height: 18px; font-size: 10px;
 #wmd-panneau.wmd-rangement .wmd-groupe > button::before, #wmd-panneau.wmd-rangement .wmd-groupe > label::before { content: "⠿ "; color: #b8892c; }
 #wmd-panneau .wmd-en-deplacement { opacity: 0.6; cursor: grabbing; }
 #wmd-panneau #wmd-groupe-affichage label.wmd-case { display: block; margin: 3px 0; }
+
+/* 1.22 : « 👤 Profil » à côté de « Accepter » sur chaque demande d'ami (page Amis) */
+a.wmd-profil-demande {
+  display: inline-flex; align-items: center; gap: 4px; margin: 0 6px 0 0; padding: 4px 10px;
+  border-radius: 6px; background: #2d6a4f; color: #fff !important; font: 600 12px/1.4 system-ui, sans-serif;
+  text-decoration: none !important; white-space: nowrap; cursor: pointer; vertical-align: middle;
+}
+a.wmd-profil-demande:hover { background: #3b8a62; }

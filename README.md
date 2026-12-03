@@ -34,7 +34,7 @@ L'extension ajoute sur le site un panneau flottant, en bas à droite (réduit au
 ### Marché et prix
 
 - **Relève les prix** du Marché pendant que vous naviguez : les **mises actuelles** (jamais les mises de départ), les ventes terminées et les pages d'enchères.
-- **Prix moyen du site** relu sur la fiche d'une carte, pour toutes ses raretés, avec une **pastille rouge** quand l'historique des prix de la carte est enregistré. Le bouton **« 📈 Relever son prix moyen maintenant »** le fait depuis la fiche de n'importe quelle carte. **« ? »** signale une carte dont le site n'a pas de prix moyen ou qui n'a jamais été vendue (la date de la vérification est dans l'infobulle).
+- **Prix moyen du site** relu sur la fiche d'une carte, pour toutes ses raretés, avec une **pastille rouge** quand l'historique des prix de la carte est enregistré. Le bouton **« 📈 Relever son prix moyen maintenant »** le fait depuis la fiche de n'importe quelle carte. **« ? »** signale une carte dont le site n'a pas de prix moyen dans votre rareté ou qui n'a jamais été vendue (l'infobulle donne la date de la vérification, et le prix moyen des autres raretés quand il est connu).
 - **Estime la valeur de vos cartes** et affiche le prix dans la fiche d'une carte, sur la page d'une enchère et en badges sur votre Collection (rangés sous l'étoile des favoris).
 - **Encadre les bonnes affaires** : jaune puis rouge par rapport au prix moyen du site, bleu par rapport au prix le plus haut du Marché, avec des seuils réglables.
 - **Repères « + / ++ / +++ »** (vert ou rouge) selon l'écart entre la mise et le prix moyen.
@@ -69,6 +69,7 @@ L'extension est livrée avec un fichier de prix, **offert gratuitement par l'aut
 - **Alertes avant la fin des enchères que vous suivez**, autant de fois que vous voulez (par exemple 1 h, 10 min et 2 min avant), sur l'ordinateur et/ou le téléphone.
 - **Suivi à la seconde** : heure de fin exacte, **« tu mènes »** ou **« surenchéri »**, toutes vos enchères en cours suivies dès que vous passez sur le Marché.
 - **Fenêtre bleue « un ami a misé »** sur l'enchère que vous regardez (vous choisissez quels amis ignorer).
+- **« 👤 Profil » sur les demandes d'ami** reçues (page Amis du site) : un clic ouvre le profil de la personne dans un nouvel onglet, avant de l'accepter.
 
 ### Étiquettes
 
@@ -224,4 +225,4 @@ Pensez aussi à vous désabonner du canal dans l'application ntfy si vous l'util
 
 ---
 
-Version 1.21.0 · Auteur : Jesuif — extension non officielle, sans lien avec WikiMasters.
+Version 1.22.0 · Auteur : Jesuif — extension non officielle, sans lien avec WikiMasters.

@@ -1,5 +1,5 @@
 // =====================================================================
-//  WikiMasters Doublons 1.21.0 (sans chargement automatique) - content.js
+//  WikiMasters Doublons 1.22.0 (sans chargement automatique) - content.js
 //  Le navigateur injecte ce script dans chaque page de wiki-masters.com,
 //  juste après commun.js (qui fournit api, RARETES, lireReglages...).
 //  Nouveau en 1.3 : statistiques, historique, cartes manquantes et aide
@@ -3839,7 +3839,12 @@ async function releverPrixMoyenMaintenant(etiquettes) {
         nomsDesCartes.set(historique.carteId, nom);
         if (rangerHistorique(marche, nom, historique, sansPrix)) modifie = true;
         // 1.20 : la rareté demandée (clic sur une carte d'un échange) ou celle de la fiche ouverte, absente de l'historique.
-        for (const rarete of [historique.rareteDemandee, ...(fichesVues.get(nom) || [])]) {
+        // 1.21.1 : + la rareté de LA CARTE ouverte (celle sur laquelle tu as cliqué). Avant, seule la rareté du
+        // « Prix moyen · … » affiché par le site comptait : une carte PC dont le site n'a des ventes qu'en Rare
+        // (« Femmes dans l'armée ») recevait le prix Rare, la pastille rouge… mais ni prix ni « ? » en PC.
+        const carteOuverte = ficheCarteOuverte();
+        const rareteOuverte = carteOuverte && memeNom(carteOuverte.nom, nom) ? carteOuverte.rarete : null;
+        for (const rarete of [historique.rareteDemandee, rareteOuverte, ...(fichesVues.get(nom) || [])]) {
           const cle = `${nom}|${rarete}`;
           if (rarete && RARETES[rarete] && !(marche.moyennes[cle] && marche.moyennes[cle].prix > 0)
             && !Object.keys(historique.parRarete).some(code => rareteDuSite(code) === rarete)) sansPrix.add(cle);
@@ -4769,11 +4774,18 @@ async function afficherPrixDansFiche() {
     } else if (prix) {
       // 1.7.3 : le prix moyen du site et les prix trouvés au Marché sont affichés À PART.
       const nomR = RARETES[rarete] ? RARETES[rarete].nom : "?";
-      encart.appendChild(creer("b", prix.moyenne ? `Prix moyen du site (${nomR}) : ${nombreLisible(prix.estimation)}` : `Pas de prix moyen du site relevé (${nomR}).`));
+      // 1.21.1 : « Pas de prix moyen sur le site (vérifié le …) » quand le site n'en a pas (le « ? » de la Collection).
+      encart.appendChild(creer("b", prix.moyenne ? `Prix moyen du site (${nomR}) : ${nombreLisible(prix.estimation)}`
+        : dateSansMoyenne(nom, rarete) ? `Pas de prix moyen sur le site en ${nomR} (vérifié le ${dateSansMoyenne(nom, rarete)}).`
+        : `Pas de prix moyen du site relevé (${nomR}).`));
       if (texteMarche(prix)) encart.appendChild(creer("div", texteMarche(prix)));
       // 1.7.1 : le prix le plus bas auquel la carte a été vue VENDUE.
       encart.appendChild(creer("div", prix.minVendu !== null ? `Vendue au minimum : ${nombreLisible(prix.minVendu)}` : "Pas encore vue vendue."));
       encart.appendChild(creer("div", `${prix.terminees.length} vente(s) terminée(s), ${prix.enCours.length} enchère(s) en cours relevées au Marché.`, "wmd-discret"));
+    } else if (reglages.marche && dateSansMoyenne(nom, rarete)) {
+      // 1.21.1 : le site n'a aucune vente de cette carte dans cette rareté (vérifié dans l'onglet « Marché »).
+      encart.appendChild(creer("b", `Pas de prix moyen sur le site en ${RARETES[rarete] ? RARETES[rarete].nom : "cette rareté"} (vérifié le ${dateSansMoyenne(nom, rarete)}) : `
+        + "aucune vente dans cette rareté."));
     } else {
       encart.appendChild(creer("b", `Aucun prix relevé pour ${nom} en ${RARETES[rarete] ? RARETES[rarete].nom : "cette rareté"}.`));
     }
@@ -4800,7 +4812,7 @@ async function afficherPrixDansFiche() {
 // Si les prix changent (un relevé au marché dans un autre onglet), on recalcule l'encart.
 // 1.17 : aussi quand les variations (et le pic de prix) changent, et pour l'encart des cartes que tu n'as pas.
 api.storage.onChanged.addListener(changements => {
-  if (!changements.marche && !changements.tendances) return;
+  if (!changements.marche && !changements.tendances && !changements.sansMoyenne) return; // 1.21.1 : + le « ? »
   tendancesFiche = null;
   for (const id of ["wmd-prix-fiche", "wmd-amis-fiche"]) {
     const encart = document.getElementById(id);
@@ -5655,6 +5667,12 @@ api.storage.onChanged.addListener(changements => {
   if (changements.marche) prixEnCache = null;
 });
 
+// 1.21.1 : « Rare : 2, Super rare : 40 » : les prix moyens du site connus pour la même carte dans les AUTRES raretés.
+function autresRaretesAvecMoyenne(groupes, nom, rarete) {
+  return Object.keys(RARETES).filter(r => r !== rarete && groupes && groupes.get(`${nom}|${r}`) && groupes.get(`${nom}|${r}`).moyenne)
+    .map(r => `${RARETES[r].nom} : ${nombreLisible(groupes.get(`${nom}|${r}`).estimation)}`).join(", ");
+}
+
 let marquageEnCours = false;
 async function marquerCartesEstimees() {
   if (marquageEnCours) return;
@@ -5671,11 +5689,14 @@ async function marquerCartesEstimees() {
   }
   marquageEnCours = true;
   try {
-    if (!prixEnCache) prixEnCache = await prixParCarte();
+    // 1.21.1 : corrigé « TypeError: Cannot read properties of null (reading 'get') ». La boucle attend l'historique
+    // de chaque carte (tendanceDe) : si les prix changent pendant ce temps (onglet « Marché » d'une fiche, chargement
+    // automatique dans un autre onglet…), prixEnCache est remis à null. La boucle garde donc sa propre copie.
+    const groupes = prixEnCache || (prixEnCache = await prixParCarte());
     for (const { cadre, imageRarete } of cadres) {
       const nom = cadre.querySelector(CONFIG.selecteurNomCarte).textContent.trim();
       const trouve = imageRarete.getAttribute("src").match(/rarity\/([a-z_]+)\./);
-      const prix = trouve ? prixEnCache.get(`${nom}|${trouve[1]}`) : null;
+      const prix = trouve ? groupes.get(`${nom}|${trouve[1]}`) : null;
       // 1.7.3 : le badge « $461 » = le prix moyen du site seulement. Les prix trouvés au Marché
       // ont leur propre badge, juste en dessous : « -120 / +530 » (le plus bas / le plus haut).
       // 1.17 : « 🎈 » à côté du prix moyen quand il est peut-être gonflé par un pic.
@@ -5683,6 +5704,8 @@ async function marquerCartesEstimees() {
       const moyenne = prix && prix.moyenne ? nombreLisible(prix.estimation) + (picCarte ? " 🎈" : "") : null;
       // 1.20 : « ? » = le site n'a pas de prix moyen pour cette carte (vérifié le …).
       const verifieLe = moyenne === null && trouve ? dateSansMoyenne(nom, trouve[1]) : null;
+      // 1.21.1 : pas de prix moyen dans TA rareté, mais le site en a un dans une autre : rappelé dans l'infobulle.
+      const autresMoyennes = verifieLe ? autresRaretesAvecMoyenne(groupes, nom, trouve[1]) : "";
       const badge = moyenne !== null ? moyenne : verifieLe ? "?" : null;
       cadre.classList.toggle("wmd-carte-prix", badge !== null);
       const badgePrix = badgeDansPile(cadre, "wmd-badge-prix", badge === null ? null : badge === "?" ? "?" : "$" + badge);
@@ -5692,7 +5715,9 @@ async function marquerCartesEstimees() {
       badgeDansPile(cadre, "wmd-badge-marche", marcheTexte); // 1.20 : dans la colonne des repères
       if (prix || verifieLe) {
         const texte = [moyenne !== null ? `Prix moyen du site : ${nombreLisible(prix.estimation)} (mis à jour le ${prix.moyenneLe ? new Date(prix.moyenneLe).toLocaleDateString("fr-FR") : "?"})`
-          : verifieLe ? `Pas de prix moyen sur le site (vérifié le ${verifieLe})` : "Pas de prix moyen du site relevé",
+          : verifieLe ? `Pas de prix moyen sur le site en ${RARETES[trouve[1]] ? RARETES[trouve[1]].nom : "cette rareté"} (vérifié le ${verifieLe})`
+            + (autresMoyennes ? ` · dans une autre rareté (non comparable) : ${autresMoyennes}` : "")
+          : "Pas de prix moyen du site relevé",
           picCarte ? textePic(picCarte) : "",
           texteMarche(prix) || (afficherMinMax ? "aucun prix trouvé au Marché" : ""),
           prix && prix.minVendu !== null && prix.minVendu !== undefined ? `vendue min ${nombreLisible(prix.minVendu)}` : "pas encore vue vendue"].filter(Boolean).join(" · ");
@@ -6917,6 +6942,69 @@ async function releverMesAmis() {
   afficherStatut(`👥 ${amis.length} ami(s) retenu(s) pour l'alerte « un ami a misé » (réglages : choisir qui ignorer).`);
 }
 
+// ---------------------------------------------------------------------
+//  1.22 : UN BOUTON « 👤 Profil » SUR CHAQUE DEMANDE D'AMI (page Amis)
+//  Le site n'y montre pas le profil des gens qui te demandent en ami : l'extension ajoute,
+//  à côté de leurs boutons « Accepter » / « Refuser », un bouton qui ouvre leur profil
+//  (https://www.wiki-masters.com/profile/<pseudo>) dans un nouvel onglet.
+//  Elle ne clique sur rien et ne demande rien au site : elle lit seulement le pseudo affiché.
+// ---------------------------------------------------------------------
+const REGEX_ACCEPTER_AMI = /^\s*(?:✓\s*)?accepter\s*$/i;
+// Un mot seul qui n'est pas un pseudo (boutons, dates, niveaux…), et les phrases qui n'en sont pas non plus.
+const REGEX_MOT_PAS_PSEUDO = /^(?:accepter|refuser|d[ée]cliner|ignorer|annuler|amis?|demandes?|profil|hier|aujourd'hui|maintenant|niv\.?|niveau|lvl|\d.*)$/i;
+const REGEX_PHRASE_PAS_PSEUDO = /demande|\bamis?\b|accepter|refuser|d[ée]cliner|il y a|\bago\b|aujourd|hier|niveau|\bniv\b|cartes?\b|envoy|re[çc]u|profil|^\d/i;
+
+// Le pseudo d'une demande d'ami : un lien /profile/… s'il y en a un, sinon le premier texte
+// de la ligne qui ressemble à un pseudo (pas un bouton, pas « il y a 2 h », pas « veut être ton ami »…).
+function pseudoDeDemande(ligne) {
+  const lien = ligne.querySelector("a[href*='/profile/']:not(.wmd-profil-demande)");
+  if (lien) {
+    const nom = decodeURIComponent(lien.getAttribute("href").split("/profile/")[1] || "").replace(/[\/?#].*$/, "");
+    if (nom) return nom;
+  }
+  const textes = [];
+  const parcours = document.createTreeWalker(ligne, NodeFilter.SHOW_TEXT);
+  for (let noeud = parcours.nextNode(); noeud; noeud = parcours.nextNode()) {
+    if (noeud.parentElement.closest("button, .wmd-profil-demande, svg")) continue;
+    const texte = noeud.textContent.replace(/\s+/g, " ").trim();
+    if (texte) textes.push(texte);
+  }
+  const candidat = textes.find(t => /^@?[^\s]{2,40}$/.test(t) && !REGEX_MOT_PAS_PSEUDO.test(t.replace(/^@/, "")))
+    || textes.find(t => t.length <= 30 && !REGEX_PHRASE_PAS_PSEUDO.test(t));
+  if (candidat) return candidat.replace(/^@/, "");
+  const image = ligne.querySelector("img[alt]");
+  const alt = image && image.getAttribute("alt").trim();
+  return alt && alt.length <= 40 && !/avatar|photo|image/i.test(alt) ? alt : null;
+}
+
+function boutonsProfilDemandesAmis() {
+  if (!location.pathname.startsWith("/friends")) return;
+  for (const accepter of document.querySelectorAll("button")) {
+    if (estDansLePanneau(accepter) || !REGEX_ACCEPTER_AMI.test(accepter.textContent)) continue;
+    // La ligne de la demande : on remonte tant qu'il n'y a pas d'autre texte que les boutons,
+    // sans jamais englober un deuxième « Accepter » (une autre demande).
+    let ligne = accepter.parentElement;
+    while (ligne && ligne.parentElement && ligne !== document.body) {
+      const autres = [...ligne.querySelectorAll("button")].filter(b => b !== accepter && REGEX_ACCEPTER_AMI.test(b.textContent));
+      if (autres.length) { ligne = null; break; }
+      if (pseudoDeDemande(ligne)) break;
+      ligne = ligne.parentElement;
+    }
+    if (!ligne || ligne === document.body) continue;
+    const pseudo = pseudoDeDemande(ligne);
+    if (!pseudo) continue;
+    const adresse = `https://www.wiki-masters.com/profile/${encodeURIComponent(pseudo)}`;
+    const deja = ligne.querySelector(".wmd-profil-demande");
+    if (deja) { if (deja.href !== adresse) deja.href = adresse; continue; }
+    const bouton = creer("a", "👤 Profil", "wmd-profil-demande");
+    bouton.href = adresse;
+    bouton.target = "_blank";
+    bouton.rel = "noopener";
+    bouton.title = `Voir le profil de ${pseudo} (nouvel onglet)`;
+    accepter.before(bouton);
+  }
+}
+
 // Les enchérisseurs de l'enchère affichée : Map pseudo (minuscules) → { pseudo, montant (le plus haut), quand }.
 function encherisseursDe(id, zone, meneur) {
   const liste = new Map();
@@ -7416,7 +7504,7 @@ async function apprendreIdentite(miennes) {
 }
 
 // ---------------------------------------------------------------------
-//  1.17.5 : REVENDRE UNE CARTE SI ELLE N'EST PAS VENDUE (versions complètes seulement)
+//  1.17.5 : REVENDRE UNE CARTE SI ELLE N'EST PAS VENDUE (retiré en 1.22 : REMISE_EN_VENTE = false partout)
 //  Dans la fenêtre « Mettre aux enchères » du site, une case de l'extension :
 //  « 🔁 La remettre en vente (même prix, même durée) si elle n'est pas vendue ».
 //  Seules les ventes où TU as coché la case sont concernées, une par une. À la fin de l'enchère,
@@ -7426,7 +7514,7 @@ async function apprendreIdentite(miennes) {
 //  gagnant, résultat illisible), elle ne fait rien. « Annuler et récupérer ma carte » sur la page
 //  de l'enchère annule la revente de cette carte, et ✕ dans le panneau aussi.
 // ---------------------------------------------------------------------
-const REMISE_EN_VENTE = false; // false dans la version « sans chargement automatique »
+const REMISE_EN_VENTE = false; // 1.22 : la revente automatique est retirée de toutes les versions
 const DUREES_VENTE = [[10, "10 min"], [30, "30 min"], [60, "1 h"], [180, "3 h"], [360, "6 h"], [720, "12 h"]];
 const texteDureeVente = minutes => (DUREES_VENTE.find(([m]) => m === minutes) || [0, `${minutes} min`])[1];
 
@@ -8946,6 +9034,7 @@ boucleSiChangement(marquerEtiquettes, 1500);      // 1.9 : le badge d'étiquette
 boucleSiChangement(preparerFenetre, 700);         // 1.9 : l'étiquette écrite dans le champ de la carte ouverte
 boucleSiChangement(relireEtiquettesDuSite, 3000); // 1.9 : tes étiquettes déjà créées sur le site
 boucleSiChangement(releverMesAmis, 2000);         // 1.15 : tes amis, lus sur la page Amis (alerte « un ami a misé »)
+boucleSiChangement(boutonsProfilDemandesAmis, 1000); // 1.22 : « 👤 Profil » sur chaque demande d'ami
 boucleSiChangement(surveillerAmisEnchere, 1000);  // 1.15 : la fenêtre bleue « un ami a misé sur cette enchère »
 // Celles-ci dépendent aussi de l'heure ou de tâches en cours : elles tournent toujours.
 boucle(surveillerPaquets, 5000);          // le stock de paquets
